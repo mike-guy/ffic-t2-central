@@ -1,0 +1,51 @@
+name: Terraform Deploy (central)
+
+on:
+  workflow_call:
+    inputs:
+      environment:
+        description: GitHub Environment (in the calling repo) to run against
+        required: true
+        type: string
+      client-id:
+        required: true
+        type: string
+      tenant-id:
+        required: true
+        type: string
+      subscription-id:
+        required: true
+        type: string
+      resource-group:
+        required: true
+        type: string
+
+permissions: {}
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    environment: ${{ inputs.environment }}
+    permissions:
+      id-token: write
+      contents: read
+    steps:
+      # Demo only: show the claims Entra will be matching against
+      - name: Show OIDC token claims
+        run: |
+          TOKEN=$(curl -sS -H "Authorization: bearer $ACTIONS_ID_TOKEN_REQUEST_TOKEN" \
+            "$ACTIONS_ID_TOKEN_REQUEST_URL&audience=api://AzureADTokenExchange" | jq -r .value)
+          echo "::add-mask::$TOKEN"
+          PAYLOAD=$(echo "$TOKEN" | cut -d. -f2 | tr '_-' '/+')
+          while [ $(( ${#PAYLOAD} % 4 )) -ne 0 ]; do PAYLOAD="${PAYLOAD}="; done
+          echo "$PAYLOAD" | base64 -d | jq '{iss, aud, sub, repository_id, repository_owner_id, job_workflow_ref, environment, ref}'
+
+      - name: Azure login (OIDC, no secrets)
+        uses: azure/login@v2
+        with:
+          client-id: ${{ inputs.client-id }}
+          tenant-id: ${{ inputs.tenant-id }}
+          subscription-id: ${{ inputs.subscription-id }}
+
+      - name: Prove access
+        run: az group show --name "${{ inputs.resource-group }}" --query "{name:name,location:location}" -o table
